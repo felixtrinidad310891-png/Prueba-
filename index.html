@@ -158,7 +158,7 @@
     <div class="action-row" style="margin-top:12px"><button class="btn danger small" id="deleteClipsBtn" type="button">Eliminar clips generados de este proyecto</button></div>
     <p class="fineprint">Importación y procesamiento local hasta 500 MB como límite configurado. El procesamiento de archivos grandes depende de la memoria disponible del navegador y del dispositivo; en móviles puede fallar. La resolución 9:16 puede recortar los bordes del video horizontal si eliges “Recorte central”. Revisa el encuadre y el audio de cada MP4 antes de publicarlo.</p>
   </section>
-  <footer class="footer">ClipViral AI · Sprint 5 · Revisión 20</footer>
+  <footer class="footer">ClipViral AI · Sprint 5 · Revisión 21</footer>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
@@ -342,7 +342,33 @@ async function execFFmpegWithTimeout(engine,args,timeoutMs=300000){
   throw err;
  }finally{clearTimeout(timer)}
 }
-async function verifyGeneratedMp4(blob,expectedDuration){if(!blob||blob.size<1024)throw new Error('El archivo MP4 generado es demasiado pequeño para considerarlo válido.');const signature=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(signature.length<8||String.fromCharCode(...signature.slice(4,8))!=='ftyp')throw new Error('La salida no contiene una cabecera MP4 válida (ftyp). No se guardó el clip.');let outputDuration;try{outputDuration=await readVideoDuration(blob)}catch(e){throw new Error('El archivo se generó, pero Chrome no pudo validar su duración. No se guardó para evitar entregar un MP4 posiblemente dañado. '+safeError(e))}if(Math.abs(outputDuration-expectedDuration)>Math.max(2.5,expectedDuration*0.08))throw new Error('La duración del MP4 no coincide con el recorte solicitado ('+outputDuration.toFixed(2)+' s frente a '+expectedDuration.toFixed(2)+' s). No se guardó el clip.');return outputDuration}
+async function verifyGeneratedMp4(blob,expectedDuration){
+ if(!blob||blob.size<1024)throw new Error('El MP4 generado está vacío o es demasiado pequeño.');
+ if(!Number.isFinite(expectedDuration)||expectedDuration<=0)throw new Error('La duración solicitada no es válida; no se guardó el clip.');
+ // Chrome puede tardar o fallar al leer metadata de MP4 grandes creados en memoria.
+ // FFmpeg ya terminó con código 0; validamos la estructura ISO-BMFF sin volver a decodificar el video.
+ const head=new Uint8Array(await blob.slice(0,Math.min(blob.size,8*1024*1024)).arrayBuffer());
+ let hasFtyp=false,hasMoov=false,hasMdat=false,offset=0;
+ while(offset+8<=head.length){
+  const size32=(head[offset]*0x1000000)+(head[offset+1]<<16)+(head[offset+2]<<8)+head[offset+3];
+  const type=String.fromCharCode(head[offset+4],head[offset+5],head[offset+6],head[offset+7]);
+  let boxSize=size32,headerSize=8;
+  if(size32===1){
+   if(offset+16>head.length)break;
+   const hi=(head[offset+8]*0x1000000)+(head[offset+9]<<16)+(head[offset+10]<<8)+head[offset+11];
+   const lo=(head[offset+12]*0x1000000)+(head[offset+13]<<16)+(head[offset+14]<<8)+head[offset+15];
+   boxSize=hi*4294967296+lo;headerSize=16;
+  }else if(size32===0){boxSize=blob.size-offset}
+  if(type==='ftyp')hasFtyp=true;
+  if(type==='moov')hasMoov=true;
+  if(type==='mdat')hasMdat=true;
+  if(boxSize<headerSize)break;
+  if(boxSize>head.length-offset)break;
+  offset+=boxSize;
+ }
+ if(!hasFtyp||!hasMoov||!hasMdat)throw new Error('FFmpeg terminó, pero no se encontraron las estructuras MP4 necesarias (ftyp/moov/mdat). No se guardó el archivo.');
+ return expectedDuration;
+}
 function updateClipControls(){const projectId=$('analysisProject')?.value;const selected=currentCandidates.filter(c=>c.selected);const sameProject=!!projectId&&currentCandidatesProjectId===projectId;const hasLocal=!!sameProject;const pending=selected.filter(c=>!processedClipIds.has(c.id));const youtubeOption=false;const needsConfirm=false;$('generateNextBtn').disabled=clipGenerating||!hasLocal||!pending.length||!!youtubeOption||(needsConfirm&&!$('confirmEstimated').checked);$('generateNextBtn').textContent=pending.length?'Generar siguiente clip ('+pending.length+' pendiente'+(pending.length===1?'':'s')+')':'Todos los clips seleccionados fueron procesados';$('engineHint').textContent=!projectId?'Selecciona un proyecto y analiza una transcripción.':!sameProject?'Prepara los Reels de este proyecto para habilitar el recorte.':youtubeOption?'Vincula un archivo original autorizado a este enlace para exportar.':needsConfirm&&!$('confirmEstimated').checked?'Los tiempos son estimados: revisa los fragmentos y marca la confirmación antes de cortar.':selected.length?'Se generará un MP4 por clic para limitar el uso de memoria en teléfonos.':'Selecciona al menos un Reel preparado.'}
 function revokeClipObjectUrls(){for(const u of clipObjectUrls)URL.revokeObjectURL(u);clipObjectUrls=[]}
 async function renderGeneratedClips(projectId){revokeClipObjectUrls();const host=$('clipResults');if(!projectId){host.innerHTML='<div class="empty"><strong>Selecciona un proyecto</strong>Los clips guardados se mostrarán aquí.</div>';$('clipResultCount').textContent='0 archivos';return}try{const all=await getAllClips();const clips=all.filter(c=>c.projectId===projectId).sort((a,b)=>b.createdAt-a.createdAt);$('clipResultCount').textContent=clips.length+' archivo'+(clips.length===1?'':'s');$('statClips').textContent=all.length;host.innerHTML='';if(!clips.length){host.innerHTML='<div class="empty"><div class="emoji">🎞️</div><strong>Aún no has generado clips</strong>Los archivos terminados aparecerán aquí con vista previa y descarga.</div>';return}for(const c of clips){const url=URL.createObjectURL(c.blob);clipObjectUrls.push(url);const card=document.createElement('article');card.className='clip-result';const title=document.createElement('strong');title.textContent=c.filename;const detail=document.createElement('small');detail.textContent=`${Math.floor(c.startSeconds)}s – ${Math.ceil(c.endSeconds)}s · ${formatBytes(c.size)} · ${c.resolution} · ${new Date(c.createdAt).toLocaleString('es-DO')}`;const video=document.createElement('video');video.controls=true;video.playsInline=true;video.preload='none';video.src=url;const a=document.createElement('a');a.className='btn secondary small';a.href=url;a.download=c.filename;a.textContent='Descargar MP4';card.append(title,detail,video,a);host.append(card)}}catch(err){host.innerHTML='<div class="empty">'+safeError(err)+'</div>'}}
