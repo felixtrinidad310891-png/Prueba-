@@ -214,6 +214,14 @@ function monitorFfmpegWorkers(){
  return {errors,failure,restore(){window.Worker=OriginalWorker}};
 }
 async function ensureFFmpeg(){
+ // Recupera instancias cuyo Worker fue terminado o cerrado por Chrome.
+ if(ffmpegInstance && !ffmpegInstance.loaded){
+  try{ffmpegInstance.terminate()}catch(e){}
+  ffmpegInstance=null;
+  ffmpegSourceProjectId=null;
+  for(const u of ffmpegAssetUrls)URL.revokeObjectURL(u);
+  ffmpegAssetUrls=[];
+ }
  if(ffmpegInstance?.loaded)return ffmpegInstance;
  if(ffmpegLoadPromise)return ffmpegLoadPromise;
  ffmpegLoadPromise=(async()=>{
@@ -293,7 +301,37 @@ async function ensureFFmpeg(){
  return ffmpegLoadPromise;
 }
 function readVideoDuration(blob){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(blob);const video=document.createElement('video');let done=false;const finish=(err,value)=>{if(done)return;done=true;clearTimeout(timer);video.removeAttribute('src');video.load();URL.revokeObjectURL(url);err?reject(err):resolve(value)};const timer=setTimeout(()=>finish(new Error('El navegador no pudo leer la duración del video a tiempo. Escribe la duración en segundos en el campo del Sprint 3 e inténtalo de nuevo.')),15000);video.preload='metadata';video.onloadedmetadata=()=>Number.isFinite(video.duration)&&video.duration>0?finish(null,video.duration):finish(new Error('No se pudo detectar la duración del archivo.'));video.onerror=()=>finish(new Error('Chrome no pudo leer los metadatos de este video. Puede ser un formato no compatible con la vista previa.'));video.src=url;video.load()})}
-async function execFFmpegWithTimeout(engine,args,timeoutMs=300000){let timer;try{return await Promise.race([engine.exec(args),new Promise((_,reject)=>{timer=setTimeout(()=>{try{engine.terminate()}catch(e){}if(ffmpegInstance===engine){ffmpegInstance=null;ffmpegSourceProjectId=null;for(const u of ffmpegAssetUrls)URL.revokeObjectURL(u);ffmpegAssetUrls=[]}$('loadEngineBtn').disabled=false;$('loadEngineBtn').textContent='Preparar motor';reject(new Error('La generación del clip superó los 5 minutos. El motor se reinició para liberar memoria. Vuelve a preparar el motor e inténtalo con un clip más corto.'))},timeoutMs)})])}finally{clearTimeout(timer)}}
+async function execFFmpegWithTimeout(engine,args,timeoutMs=300000){
+ let timer;
+ const invalidate=()=>{
+  try{engine.terminate()}catch(e){}
+  if(ffmpegInstance===engine){
+   ffmpegInstance=null;ffmpegSourceProjectId=null;
+   for(const u of ffmpegAssetUrls)URL.revokeObjectURL(u);
+   ffmpegAssetUrls=[];
+  }
+  $('loadEngineBtn').disabled=false;
+  $('loadEngineBtn').textContent='Preparar motor nuevamente';
+ };
+ try{
+  return await Promise.race([
+   engine.exec(args),
+   new Promise((_,reject)=>{
+    timer=setTimeout(()=>{
+     invalidate();
+     reject(new Error('La generación superó 5 minutos. El motor se reinició para liberar memoria. Prepara el motor nuevamente y prueba un clip más corto.'));
+    },timeoutMs);
+   })
+  ]);
+ }catch(err){
+  const message=safeError(err);
+  if(/FFmpeg\\.terminate|called.*terminate|worker.*(closed|terminated|crash)|terminated/i.test(message)){
+   invalidate();
+   throw new Error('El Worker de FFmpeg se cerró durante el recorte. El motor quedó reiniciado; pulsa «Preparar motor nuevamente» y vuelve a intentar con un clip más corto. Detalle: '+message);
+  }
+  throw err;
+ }finally{clearTimeout(timer)}
+}
 async function verifyGeneratedMp4(blob,expectedDuration){if(!blob||blob.size<1024)throw new Error('El archivo MP4 generado es demasiado pequeño para considerarlo válido.');const signature=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(signature.length<8||String.fromCharCode(...signature.slice(4,8))!=='ftyp')throw new Error('La salida no contiene una cabecera MP4 válida (ftyp). No se guardó el clip.');let outputDuration;try{outputDuration=await readVideoDuration(blob)}catch(e){throw new Error('El archivo se generó, pero Chrome no pudo validar su duración. No se guardó para evitar entregar un MP4 posiblemente dañado. '+safeError(e))}if(Math.abs(outputDuration-expectedDuration)>Math.max(2.5,expectedDuration*0.08))throw new Error('La duración del MP4 no coincide con el recorte solicitado ('+outputDuration.toFixed(2)+' s frente a '+expectedDuration.toFixed(2)+' s). No se guardó el clip.');return outputDuration}
 function updateClipControls(){const projectId=$('analysisProject')?.value;const selected=currentCandidates.filter(c=>c.selected);const sameProject=!!projectId&&currentCandidatesProjectId===projectId;const hasLocal=!!sameProject;const pending=selected.filter(c=>!processedClipIds.has(c.id));const youtubeOption=false;const needsConfirm=false;$('generateNextBtn').disabled=clipGenerating||!hasLocal||!pending.length||!!youtubeOption||(needsConfirm&&!$('confirmEstimated').checked);$('generateNextBtn').textContent=pending.length?'Generar siguiente clip ('+pending.length+' pendiente'+(pending.length===1?'':'s')+')':'Todos los clips seleccionados fueron procesados';$('engineHint').textContent=!projectId?'Selecciona un proyecto y analiza una transcripción.':!sameProject?'Prepara los Reels de este proyecto para habilitar el recorte.':youtubeOption?'Vincula un archivo original autorizado a este enlace para exportar.':needsConfirm&&!$('confirmEstimated').checked?'Los tiempos son estimados: revisa los fragmentos y marca la confirmación antes de cortar.':selected.length?'Se generará un MP4 por clic para limitar el uso de memoria en teléfonos.':'Selecciona al menos un Reel preparado.'}
 function revokeClipObjectUrls(){for(const u of clipObjectUrls)URL.revokeObjectURL(u);clipObjectUrls=[]}
