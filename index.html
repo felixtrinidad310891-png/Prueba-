@@ -140,18 +140,32 @@
       <video id="editPreview" controls playsinline style="display:none;width:100%;max-height:360px;border-radius:12px;margin-top:12px;background:#000"></video>
     </section>
     <div class="engine-grid">
-      <div class="engine-field"><label class="label" for="outputAspect">Formato de publicación</label><select id="outputAspect">
-        <option value="9:16-crop">9:16 vertical · TikTok, Reels y Shorts (recortar)</option>
-        <option value="9:16-fit">9:16 vertical · Ajustar con barras</option>
-        <option value="4:5-crop">4:5 vertical · Instagram/Facebook (recortar)</option>
-        <option value="4:5-fit">4:5 vertical · Ajustar con barras</option>
-        <option value="1:1-crop">1:1 cuadrado · Feed (recortar)</option>
-        <option value="1:1-fit">1:1 cuadrado · Ajustar con barras</option>
-        <option value="16:9-fit">16:9 horizontal · YouTube y pantallas</option>
-        <option value="16:9-crop">16:9 horizontal · Recortar para llenar</option>
-        <option value="4:3-fit">4:3 horizontal · Ajustar con barras</option>
-        <option value="4:3-crop">4:3 horizontal · Recortar para llenar</option>
-      </select></div>
+      <div class="engine-field"><label class="label" for="outputAspect">Formato recomendado por red social</label><select id="outputAspect">
+        <optgroup label="Vertical — Reels, TikTok y Shorts">
+          <option value="9:16-crop">9:16 · 1080 × 1920 · TikTok, Instagram Reels/Stories, Facebook Reels, YouTube Shorts</option>
+          <option value="9:16-fit">9:16 · 1080 × 1920 · Ajustar sin recortar</option>
+        </optgroup>
+        <optgroup label="Feed vertical">
+          <option value="4:5-crop">4:5 · 1080 × 1350 · Instagram/Facebook Feed, LinkedIn</option>
+          <option value="4:5-fit">4:5 · 1080 × 1350 · Ajustar sin recortar</option>
+        </optgroup>
+        <optgroup label="Cuadrado">
+          <option value="1:1-crop">1:1 · 1080 × 1080 · Instagram/Facebook Feed, LinkedIn, TikTok</option>
+          <option value="1:1-fit">1:1 · 1080 × 1080 · Ajustar sin recortar</option>
+        </optgroup>
+        <optgroup label="Horizontal">
+          <option value="16:9-fit">16:9 · 1920 × 1080 · YouTube, LinkedIn y video horizontal</option>
+          <option value="16:9-crop">16:9 · 1920 × 1080 · Recortar para llenar</option>
+          <option value="1.91:1-fit">1.91:1 · 2062 × 1080 · Enlaces y ubicaciones horizontales de Meta</option>
+          <option value="1.91:1-crop">1.91:1 · 2062 × 1080 · Recortar para llenar</option>
+          <option value="4:3-fit">4:3 · 1440 × 1080 · Video horizontal clásico</option>
+          <option value="4:3-crop">4:3 · 1440 × 1080 · Recortar para llenar</option>
+        </optgroup>
+        <optgroup label="Pinterest">
+          <option value="2:3-fit">2:3 · 1080 × 1620 · Pinterest Pins</option>
+          <option value="2:3-crop">2:3 · 1080 × 1620 · Pinterest Pins, recortar para llenar</option>
+        </optgroup>
+      </select><p class="hint">Las dimensiones son presets de exportación; revisa la vista previa y las zonas seguras antes de publicar.</p></div>
       <div class="engine-field"><label class="label" for="outputResolution">Resolución de salida</label><select id="outputResolution"><option value="720">720 × 1280 · Recomendado para móvil</option><option value="1080">1080 × 1920 · Mayor calidad y más lento</option></select></div>
       <div class="engine-field"><label class="label" for="cropPosition">Posición del encuadre</label><select id="cropPosition"><option value="center">Centro</option><option value="left">Izquierda</option><option value="right">Derecha</option></select><p class="hint">Útil cuando el sujeto aparece hacia un lado del video horizontal.</p></div>
     </div>
@@ -165,7 +179,7 @@
     <div class="action-row" style="margin-top:12px"><button class="btn danger small" id="deleteClipsBtn" type="button">Eliminar clips generados de este proyecto</button></div>
     <p class="fineprint">Límites de esta versión: máximo 200 MB por archivo para intentar el recorte; recomendado 100 MB o menos en Android. La resolución 9:16 puede recortar los bordes del video horizontal si eliges “Recorte central”. Revisa el encuadre y el audio de cada MP4 antes de publicarlo.</p>
   </section>
-  <footer class="footer">ClipViral AI · Sprint 5 · Revisión 22</footer>
+  <footer class="footer">ClipViral AI · Sprint 5 · Revisión 23</footer>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
@@ -199,7 +213,7 @@ async function runDeviceDiagnostics(){const rows=[];const add=(label,ok,detail)=
 function safeFileBase(name){return (String(name||'clip').replace(/\.[^.]+$/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,42)||'clip')}
 function getOutputFormat(mode){
  const raw=String(mode||'9:16-crop');
- const match=raw.match(/^(9:16|4:5|1:1|16:9|4:3)-(crop|fit)$/);
+ const match=raw.match(/^(9:16|4:5|1:1|16:9|4:3|2:3|1\\.91:1)-(crop|fit)$/);
  if(match)return {ratio:match[1],fit:match[2]==='fit'};
  if(raw==='fit')return {ratio:'9:16',fit:true};
  return {ratio:'9:16',fit:false};
